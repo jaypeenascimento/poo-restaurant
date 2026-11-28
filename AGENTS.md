@@ -28,6 +28,10 @@ Estas regras impactam diretamente a nota. **Nunca as viole:**
 7. **PROIBIDO implementar locks de concorrência (`@Version`, `synchronized`, `PESSIMISTIC_WRITE`):**
    * **NÃO** adicione `@Version` nem qualquer controle de concorrência otimista/pessimista nas entidades ou repositórios.
    * As 5 Situações de Risco documentadas no `README.md` (Tópico k do edital) analisam essas brechas reais no código atual e propõem os locks como mitigação futura.
+8. **TDD Obrigatório e Soberania do `test_spec.md` no Back-end/Domínio:**
+   * É **OBRIGATÓRIO criar os testes automatizados ANTES** de implementar qualquer classe de domínio, serviço ou endpoint no back-end (ciclo *Test-First*: escrever o teste verificando `test_spec.md` → vê-lo falhar → implementar o domínio/endpoint até passar).
+   * Toda implementação deve atender **rigorosamente** ao [`test_spec.md`](test_spec.md).
+   * **Nunca** desvie silenciosamente do `test_spec.md`. Caso o usuário decida **explicitamente** alterar ou não seguir algum ponto especificado, você **DEVE atualizar o `test_spec.md` ANTES de escrever ou modificar qualquer linha de teste ou código**.
 
 ---
 
@@ -39,21 +43,25 @@ Estas regras impactam diretamente a nota. **Nunca as viole:**
   ```
   * **Nunca** use `create-drop` no `application.properties` principal — o edital exige que os dados persistam no volume do PostgreSQL e sejam recarregados ao reiniciar a aplicação.
   * Use **H2 em memória** (`MODE=PostgreSQL`, `ddl-auto=create-drop`, `<scope>test</scope>`) exclusivamente em `src/test/resources/application-test.properties`.
-* **Seed Idempotente (`DataInitializer`):**
+* **Seed Idempotente (`DataInitializer` — valores fixos em `API_CONTRACT.md`):**
   * Só insira dados iniciais quando o banco estiver vazio (`if (userRepository.count() == 0)`).
-  * O seed inicial deve criar pelo menos:
-    * 1 `MANAGER`, 1 `EMPLOYEE`, 2 `DELIVERY_DRIVER` (para testar falha e reatribuição) e 1 `CUSTOMER`.
-    * 5 `Table` (`FREE`).
-    * 8 `MenuItem` variados (entre disponíveis e categorias distintas).
-    * 2 `Coupon` válidos.
+  * O seed inicial deve criar os registros fixos padronizados na Seção 3 do `API_CONTRACT.md`:
+    * Usuários (senha plaintext `123456`): `manager@restaurant.com` (`MANAGER`), `employee@restaurant.com` (`EMPLOYEE`), `driver1@restaurant.com` e `driver2@restaurant.com` (`DELIVERY_DRIVER`), `customer@restaurant.com` (`CUSTOMER`).
+    * 5 `Table` (`FREE`, números `1` a `5`).
+    * Mínimo de 8 `MenuItem` variados (entre disponíveis e categorias distintas).
+    * 2 `Coupon` ativos: `BEMVINDO10` (10%, mín. R$ 20) e `PROMO20` (20%, mín. R$ 50).
+* **IDs e Nomes de Tabelas SQL (evitar palavras reservadas do PostgreSQL):**
+  * Use `UUID` como `@Id` em **todas** as 15 entidades.
+  * Anote explicitamente `@Table(name = "users")`, `@Table(name = "orders")`, **`@jakarta.persistence.Table(name = "restaurant_tables")`** (atenção ao conflito de nome com `domain.model.Table`), `menu_items`, `order_items`, `payments`, `coupons` e `reviews`.
 * **Single Table Inheritance (STI):**
   * `User` (`@Inheritance(strategy = InheritanceType.SINGLE_TABLE)`, discriminador `role`).
   * `Order` (`@Inheritance(strategy = InheritanceType.SINGLE_TABLE)`, discriminador `order_type`).
 * **Persistência de `DiscountStrategy`:**
   * Não crie tabela para `DiscountStrategy`. Salve na tabela `orders` apenas: `discount_type`, `discount_amount`, `coupon_id` (FK opcional) e `points_redeemed`.
-* **Endereços e Zonas:**
+* **Endereços, Zonas e `Clock` Injetável (`RN04`):**
   * `DeliveryZone` é um `Enum` com taxas fixas (`CENTRO = 5.0`, `ZONA_SUL = 10.0`, `ZONA_NORTE = 20.0`).
   * `deliveryAddress` é texto livre sem validação de número de casa.
+  * Injete o `@Bean Clock` (`ClockConfig`) nos serviços (`LocalDateTime.now(clock)`) para que testes de atraso no Delivery (`E2E-04` / `TC-CAN-03`) simulem passagem de tempo sem criar `@Setter` no domínio.
 * **Crédito único de pontos de fidelidade:**
   * Mantenha `private boolean pointsCredited = false;` em `Order`.
   * Credite pontos (`1 ponto` a cada `R$ 10,00` gastos) **uma única vez**, no momento em que o pedido estiver simultaneamente `COMPLETED` e com `payment.status == CONFIRMED` (cobrindo tanto pagamento antecipado quanto `TableOrder` pago no final).
@@ -109,6 +117,10 @@ Todas as 10 exceções abaixo devem estar em `domain/exception/` e retornar JSON
 
 * **Projeto único:** Um único app React + Vite + Tailwind com 7 rotas (`/app`, `/totem`, `/display`, `/kitchen`, `/pos`, `/driver`, `/admin`).
 * **Configuração de API:** Ler sempre `import.meta.env.VITE_API_URL` (nunca hardcode de `localhost` ou IP do homelab no código).
+* **Sessão isolada por aba (`sessionStorage`):**
+  * Use exclusivamente `getAuth()` / `setAuth()` / `clearAuth()` de `frontend/src/services/api.ts` (que utiliza `sessionStorage`), permitindo abrir `/app`, `/kitchen`, `/pos`, `/driver` e `/admin` simultaneamente em abas diferentes sem sobrescrever o token uma da outra durante a apresentação.
+  * Em rotas 100% públicas/anônimas (`/totem` e `/display`), passe sempre `{ skipAuth: true }` nas chamadas do `api.ts`.
+  * Nas rotas internas (`/kitchen`, `/pos`, `/driver`, `/admin`), exiba um formulário/box simples de login na própria tela caso a aba não tenha sessão ativa com a `role` permitida.
 * **UX obrigatória de pagamento:** No `/app` e no `/totem`, após `POST /orders` retornar `201`, redirecionar automaticamente para a tela de **Confirmar Pagamento** (botão único chamando `POST /orders/{id}/confirm-payment`).
 * **Telão (`/display`):** Polling a cada `5000ms` em `GET /orders/display`, exibindo explicitamente **`orderCode`**, **`customerName`** (ou `"Cliente Totem"`) e **`status`** em duas colunas (**Em Preparo** e **Prontos para Retirada**).
 * **Cozinha (`/kitchen`):** Polling a cada `5000ms`, interface limpa sem formulários de cadastro de pedido.
@@ -167,16 +179,22 @@ docker compose up --build
 
 ---
 
-## 7. Fluxo de Verificação (Test Harness) e Processo da Equipe
+## 7. Contratos, Divisão de Tarefas e Fluxo de Verificação
 
-* **Loop de validação para agentes (Back-end):**
-  1. Consulte `test_spec.md` antes de implementar ou alterar endpoints.
-  2. Rode `cd backend && ./mvnw test` após cada alteração.
-  3. **Não considere a tarefa pronta** até que 100% dos testes de integração estejam passando sem `@Disabled` nos testes da sua frente.
+* **Documentos obrigatórios de referência na raiz:**
+  * [`API_CONTRACT.md`](API_CONTRACT.md) — formatos JSON exatos de Request/Response das 32 rotas, nomes de tabelas SQL e valores fixos do seed.
+  * [`test_spec.md`](test_spec.md) — casos verificáveis de integração e jornadas End-to-End.
+  * [`TASKS.md`](TASKS.md) — divisão detalhada das entregas, branches e pastas exclusivas de cada integrante.
+* **Loop de validação TDD obrigatório para agentes (Back-end & Domínio):**
+  1. Leia rigorosamente [`test_spec.md`](test_spec.md) e [`API_CONTRACT.md`](API_CONTRACT.md). Se o usuário pedir explicitamente uma mudança que divirja do `test_spec.md`, **modifique o `test_spec.md` primeiro**, antes de tocar em qualquer código.
+  2. **Escreva os testes primeiro** (unitários de domínio e/ou de integração cobrindo os casos `TC-*` / `E2E-*` do `test_spec.md`) **antes** de implementar o domínio ou os endpoints.
+  3. Implemente o código de domínio/serviço/controller e rode `cd backend && ./mvnw test` a cada ciclo.
+  4. **Não considere a tarefa pronta** até que 100% dos testes aplicáveis do `test_spec.md` estejam implementados e passando sem `@Disabled`.
 * **Loop de validação para agentes (Front-end):**
-  1. Rode `cd frontend && npm run build` após cada alteração para garantir zero erros de TypeScript/Vite.
-* **Checklist de Entrega (Time Humano):**
-  * Garantir commits distribuídos entre os **4 integrantes** no repositório Git.
+  1. Siga os payloads JSON de `API_CONTRACT.md` e isole subcomponentes em `frontend/src/features/<modulo>/`.
+  2. Rode `cd frontend && npm run build` após cada alteração para garantir zero erros de TypeScript/Vite.
+* **Fluxo Git e Checklist de Entrega (Time Humano):**
+  * Garantir commits distribuídos entre os **4 integrantes** no repositório Git (trabalhar em branches separadas e usar **Merge Commit** nos PRs — **nunca** fazer *Squash and merge* em commits de colegas).
   * Inserir no topo do `README.md`: nomes, matrículas, link do repositório e instruções claras de execução.
   * Incluir no `README.md`: Diagrama UML completo, lista das 5 regras não implementadas e as 5 Situações de Risco (Tópico k).
   * Validar o reinício completo do servidor (`docker compose restart`) antes da apresentação para provar a persistência em disco.

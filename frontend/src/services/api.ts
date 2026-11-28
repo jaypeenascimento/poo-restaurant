@@ -32,9 +32,13 @@ export class ApiError extends Error {
 
 const AUTH_STORAGE_KEY = "restaurant.auth";
 
+/**
+ * Uses sessionStorage (isolated per browser tab) so opening /app, /kitchen, /pos,
+ * /driver, and /admin simultaneously in different tabs never overwrites another role's token.
+ */
 export function getAuth(): AuthSession | null {
   try {
-    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    const raw = sessionStorage.getItem(AUTH_STORAGE_KEY);
     if (!raw) {
       return null;
     }
@@ -45,11 +49,11 @@ export function getAuth(): AuthSession | null {
 }
 
 export function setAuth(session: AuthSession): void {
-  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+  sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
 }
 
 export function clearAuth(): void {
-  localStorage.removeItem(AUTH_STORAGE_KEY);
+  sessionStorage.removeItem(AUTH_STORAGE_KEY);
 }
 
 export interface ApiRequestOptions extends Omit<RequestInit, "body"> {
