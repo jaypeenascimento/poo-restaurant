@@ -210,7 +210,7 @@ public class OrderService {
             if (order.getStatus() == OrderStatus.CANCELLED) {
                 throw new InvalidPaymentException("Cannot pay a cancelled order");
             }
-            confirmedByStaff.confirmCashPayment(order.getPayment());
+            confirmedByStaff.confirmCashPayment(order.getPayment(), LocalDateTime.now(clock));
             if (order.getStatus() == OrderStatus.CREATED) {
                 order.transitionTo(OrderStatus.ACCEPTED);
             }
