@@ -1587,6 +1587,53 @@ class RestaurantIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.error").value("InvalidStateTransitionException"));
     }
 
+    @Test
+    void forgedTokenRolesAreRejectedAgainstDatabaseInPaymentDeliverAndCancel() throws Exception {
+        String forgedManagerFromCustomer = bearerToken(seededCustomer.getId(), UserRole.MANAGER);
+        String forgedEmployeeFromCustomer = bearerToken(seededCustomer.getId(), UserRole.EMPLOYEE);
+        String forgedManagerFromEmployee = bearerToken(employee.getId(), UserRole.MANAGER);
+
+        UUID unpaidOrder = createOrderAndGetId(customerToken(), orderPayload(
+                OrderType.PICKUP, OrderChannel.APP, PaymentMethod.PIX,
+                List.of(Map.of("menuItemId", burgerItem.getId(), "quantity", 1))));
+
+        // Forged EMPLOYEE/MANAGER token cannot confirm payment
+        mockMvc.perform(post("/orders/{id}/confirm-payment", unpaidOrder)
+                        .header(HttpHeaders.AUTHORIZATION, forgedEmployeeFromCustomer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("AccessDeniedException"));
+
+        mockMvc.perform(post("/orders/{id}/confirm-payment", unpaidOrder)
+                        .header(HttpHeaders.AUTHORIZATION, forgedManagerFromEmployee))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("AccessDeniedException"));
+
+        // Forged EMPLOYEE/MANAGER token cannot cancel
+        mockMvc.perform(post("/orders/{id}/cancel", unpaidOrder)
+                        .header(HttpHeaders.AUTHORIZATION, forgedEmployeeFromCustomer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("AccessDeniedException"));
+
+        mockMvc.perform(post("/orders/{id}/cancel", unpaidOrder)
+                        .header(HttpHeaders.AUTHORIZATION, forgedManagerFromEmployee))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("AccessDeniedException"));
+
+        // Forged MANAGER token (from customer or employee) cannot confirm delivery
+        UUID deliveryReady = createReadyDeliveryOrder();
+        assignDelivery(driver1Token(), deliveryReady);
+
+        mockMvc.perform(post("/orders/{id}/deliver", deliveryReady)
+                        .header(HttpHeaders.AUTHORIZATION, forgedManagerFromCustomer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("AccessDeniedException"));
+
+        mockMvc.perform(post("/orders/{id}/deliver", deliveryReady)
+                        .header(HttpHeaders.AUTHORIZATION, forgedManagerFromEmployee))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("AccessDeniedException"));
+    }
+
     // =========================================================================
     // 7. REVIEWS (TC-REV-01 to TC-REV-05)
     // =========================================================================

@@ -189,28 +189,28 @@ public class OrderService {
         Order order = findOrder(orderId);
         boolean isAnonymousTotemOrder = order.getChannel() == OrderChannel.TOTEM && order.getCustomer() == null;
 
-        if (!isAnonymousTotemOrder) {
-            if (callerId.isEmpty() || callerRole.isEmpty()) {
-                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
-            }
+        Employee confirmedByStaff = null;
+        if (callerId.isPresent() && callerRole.isPresent()) {
             UserRole role = callerRole.get();
             UUID userId = callerId.get();
             if (role == UserRole.DELIVERY_DRIVER) {
                 throw new AccessDeniedException("Delivery drivers cannot confirm order payments");
             }
-            if (role == UserRole.CUSTOMER && !isOrderOwner(order, userId)) {
+            if (role == UserRole.CUSTOMER && !isAnonymousTotemOrder && !isOrderOwner(order, userId)) {
                 throw new AccessDeniedException("You can only confirm payment for your own orders");
             }
+            if (role == UserRole.EMPLOYEE || role == UserRole.MANAGER) {
+                confirmedByStaff = revalidateStaffRole(userId, role);
+            }
+        } else if (!isAnonymousTotemOrder) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
         }
 
-        boolean isStaff = callerRole.isPresent()
-                && (callerRole.get() == UserRole.EMPLOYEE || callerRole.get() == UserRole.MANAGER);
-        if (isStaff && order.getPayment().getMethod() == PaymentMethod.CASH) {
+        if (confirmedByStaff != null && order.getPayment().getMethod() == PaymentMethod.CASH) {
             if (order.getStatus() == OrderStatus.CANCELLED) {
                 throw new InvalidPaymentException("Cannot pay a cancelled order");
             }
-            Employee employee = userService.requireEmployee(callerId.orElseThrow());
-            employee.confirmCashPayment(order.getPayment());
+            confirmedByStaff.confirmCashPayment(order.getPayment());
             if (order.getStatus() == OrderStatus.CREATED) {
                 order.transitionTo(OrderStatus.ACCEPTED);
             }
@@ -269,7 +269,9 @@ public class OrderService {
 
     @Transactional
     public OrderResponse deliverOrder(UUID callerId, UserRole callerRole, UUID orderId) {
-        if (callerRole != UserRole.CUSTOMER && callerRole != UserRole.MANAGER) {
+        if (callerRole == UserRole.MANAGER) {
+            userService.requireManager(callerId);
+        } else if (callerRole != UserRole.CUSTOMER) {
             throw new AccessDeniedException("Only the customer owner or a manager can confirm delivery");
         }
         Order order = findOrder(orderId);
@@ -295,10 +297,15 @@ public class OrderService {
 
     @Transactional
     public OrderResponse cancelOrder(UUID callerId, UserRole callerRole, UUID orderId) {
-        Order order = findOrder(orderId);
         if (callerRole == UserRole.DELIVERY_DRIVER) {
             throw new AccessDeniedException("Delivery drivers cannot cancel orders");
         }
+        if (callerRole == UserRole.EMPLOYEE || callerRole == UserRole.MANAGER) {
+            revalidateStaffRole(callerId, callerRole);
+        } else if (callerRole != UserRole.CUSTOMER) {
+            throw new AccessDeniedException("Unauthorized role");
+        }
+        Order order = findOrder(orderId);
         if (callerRole == UserRole.CUSTOMER && !isOrderOwner(order, callerId)) {
             throw new AccessDeniedException("You can only cancel your own orders");
         }
@@ -374,6 +381,14 @@ public class OrderService {
             return customer;
         }
         throw new AccessDeniedException("Customer profile required");
+    }
+
+    private Employee revalidateStaffRole(UUID userId, UserRole role) {
+        return switch (role) {
+            case MANAGER -> userService.requireManager(userId);
+            case EMPLOYEE -> userService.requireEmployee(userId);
+            default -> throw new AccessDeniedException("Staff profile required");
+        };
     }
 
     private DeliveryDriver requireDriver(UUID driverId) {
