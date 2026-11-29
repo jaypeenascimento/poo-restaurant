@@ -19,7 +19,13 @@ export function KitchenOrderCard({
 }: KitchenOrderCardProps) {
   const isAccepted = order.status === "ACCEPTED";
   const isPreparing = order.status === "PREPARING";
-  const customerLabel = order.customerName?.trim() || "Cliente Totem";
+  const customerLabel =
+    order.customerName?.trim() ||
+    (order.channel === "TOTEM"
+      ? "Cliente Totem"
+      : order.tableNumber !== null
+        ? `Mesa ${order.tableNumber}`
+        : "Atendimento Presencial");
 
   const createdTime = new Date(order.createdAt).toLocaleTimeString("pt-BR", {
     hour: "2-digit",

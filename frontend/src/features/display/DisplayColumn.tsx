@@ -58,7 +58,9 @@ export function DisplayColumn({
       ) : (
         <ul className="mt-5 grid gap-4 sm:grid-cols-2">
           {orders.map((order) => {
-            const customerLabel = order.customerName?.trim() || "Cliente Totem";
+            const customerLabel =
+              order.customerName?.trim() ||
+              (order.orderType === "TABLE" ? "Consumo na Mesa" : "Retirada Balcão");
             const statusLabel = ORDER_STATUS_LABELS[order.status] ?? order.status;
 
             return (
