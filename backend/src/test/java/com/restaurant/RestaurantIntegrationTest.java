@@ -813,7 +813,7 @@ class RestaurantIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.error").value("InvalidCouponException"));
 
         // 3. Expired coupon
-        couponRepository.save(new Coupon("EXPIRED10", 10.0, 10.0, LocalDateTime.now().minusDays(1), 10));
+        couponRepository.save(new Coupon("EXPIRED10", 10.0, 10.0, LocalDateTime.now(testClock).minusDays(1), 10));
         Map<String, Object> expiredPayload = orderPayload(
                 OrderType.PICKUP, OrderChannel.APP, PaymentMethod.PIX,
                 List.of(Map.of("menuItemId", item100Id, "quantity", 1))
@@ -827,7 +827,7 @@ class RestaurantIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.error").value("InvalidCouponException"));
 
         // 4. Exhausted coupon (maxUses = 1)
-        Coupon singleUse = new Coupon("ONCE10", 10.0, 10.0, LocalDateTime.now().plusDays(10), 1);
+        Coupon singleUse = new Coupon("ONCE10", 10.0, 10.0, LocalDateTime.now(testClock).plusDays(10), 1);
         singleUse.incrementUsage();
         couponRepository.save(singleUse);
 
@@ -1632,6 +1632,106 @@ class RestaurantIntegrationTest extends BaseIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, forgedManagerFromEmployee))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("AccessDeniedException"));
+    }
+
+    @Test
+    void nonExistentManagerAndEmployeeTokensAreRejectedAcrossOrderActions() throws Exception {
+        String nonExistentManager = bearerToken(UUID.randomUUID(), UserRole.MANAGER);
+        String nonExistentEmployee = bearerToken(UUID.randomUUID(), UserRole.EMPLOYEE);
+
+        UUID orderId = createOrderAndGetId(customerToken(), orderPayload(
+                OrderType.PICKUP, OrderChannel.APP, PaymentMethod.PIX,
+                List.of(Map.of("menuItemId", burgerItem.getId(), "quantity", 1))));
+
+        // Non-existent MANAGER attempting administrative operations
+        mockMvc.perform(post("/orders/{id}/confirm-payment", orderId)
+                        .header(HttpHeaders.AUTHORIZATION, nonExistentManager))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("AccessDeniedException"));
+
+        mockMvc.perform(post("/orders/{id}/accept", orderId)
+                        .header(HttpHeaders.AUTHORIZATION, nonExistentManager))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("AccessDeniedException"));
+
+        mockMvc.perform(post("/orders/{id}/cancel", orderId)
+                        .header(HttpHeaders.AUTHORIZATION, nonExistentManager))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("AccessDeniedException"));
+
+        // Non-existent EMPLOYEE attempting to cancel an order
+        mockMvc.perform(post("/orders/{id}/cancel", orderId)
+                        .header(HttpHeaders.AUTHORIZATION, nonExistentEmployee))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("AccessDeniedException"));
+
+        // Non-existent MANAGER attempting to deliver a READY/OUT_FOR_DELIVERY order
+        UUID deliveryReady = createReadyDeliveryOrder();
+        assignDelivery(driver1Token(), deliveryReady);
+        mockMvc.perform(post("/orders/{id}/deliver", deliveryReady)
+                        .header(HttpHeaders.AUTHORIZATION, nonExistentManager))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("AccessDeniedException"));
+    }
+
+    @Test
+    void deliveryDriverCannotConfirmAnonymousTotemPayment() throws Exception {
+        UUID totemOrderId = createOrderAndGetId(null, orderPayload(
+                OrderType.PICKUP, OrderChannel.TOTEM, PaymentMethod.PIX,
+                List.of(Map.of("menuItemId", burgerItem.getId(), "quantity", 1))));
+
+        mockMvc.perform(post("/orders/{id}/confirm-payment", totemOrderId)
+                        .header(HttpHeaders.AUTHORIZATION, driver1Token()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("AccessDeniedException"));
+    }
+
+    @Test
+    void posAndWaiterOrdersWithoutCustomerDoNotReceiveClienteTotemLabel() throws Exception {
+        // POS order without customer
+        MvcResult posCreate = mockMvc.perform(post("/orders")
+                        .header(HttpHeaders.AUTHORIZATION, employeeToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(toJson(orderPayload(
+                                OrderType.PICKUP, OrderChannel.POS, PaymentMethod.CASH,
+                                List.of(Map.of("menuItemId", burgerItem.getId(), "quantity", 1))))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID posOrderId = UUID.fromString(readJson(posCreate).get("id").asText());
+        assertEquals(true, readJson(posCreate).get("customerName").isNull());
+
+        // WAITER order without customer
+        Map<String, Object> waiterPayload = orderPayload(
+                OrderType.TABLE, OrderChannel.WAITER, PaymentMethod.CASH,
+                List.of(Map.of("menuItemId", burgerItem.getId(), "quantity", 1)));
+        waiterPayload.put("tableId", table1.getId());
+        MvcResult waiterCreate = mockMvc.perform(post("/orders")
+                        .header(HttpHeaders.AUTHORIZATION, employeeToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(toJson(waiterPayload)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID waiterOrderId = UUID.fromString(readJson(waiterCreate).get("id").asText());
+        assertEquals(true, readJson(waiterCreate).get("customerName").isNull());
+
+        // Advance both to PREPARING so they appear on /orders/display
+        mockMvc.perform(post("/orders/{id}/accept", posOrderId).header(HttpHeaders.AUTHORIZATION, employeeToken()))
+                .andExpect(status().isOk());
+        startPreparing(posOrderId);
+        mockMvc.perform(post("/orders/{id}/accept", waiterOrderId).header(HttpHeaders.AUTHORIZATION, employeeToken()))
+                .andExpect(status().isOk());
+        startPreparing(waiterOrderId);
+
+        MvcResult displayResult = mockMvc.perform(get("/orders/display"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode displayArray = readJson(displayResult);
+        for (JsonNode node : displayArray) {
+            UUID id = UUID.fromString(node.get("id").asText());
+            if (id.equals(posOrderId) || id.equals(waiterOrderId)) {
+                assertEquals(true, node.get("customerName").isNull());
+            }
+        }
     }
 
     // =========================================================================

@@ -16,7 +16,12 @@ public class MutableTestClock extends Clock {
     private final AtomicReference<Duration> offset = new AtomicReference<>(Duration.ZERO);
 
     public MutableTestClock(ZoneId zone) {
+        this(zone, Duration.ZERO);
+    }
+
+    private MutableTestClock(ZoneId zone, Duration initialOffset) {
         this.zone = zone;
+        this.offset.set(initialOffset);
     }
 
     public void advance(Duration duration) {
@@ -34,7 +39,7 @@ public class MutableTestClock extends Clock {
 
     @Override
     public Clock withZone(ZoneId targetZone) {
-        return new MutableTestClock(targetZone);
+        return new MutableTestClock(targetZone, offset.get());
     }
 
     @Override
