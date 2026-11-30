@@ -62,7 +62,7 @@ public class MenuItem {
         this.category = category;
     }
 
-    public void setAvailable(boolean available) {
+    void setAvailable(boolean available) {
         this.available = available;
     }
 

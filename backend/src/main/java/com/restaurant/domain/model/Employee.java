@@ -7,6 +7,7 @@ import com.restaurant.domain.exception.InvalidPaymentException;
 import jakarta.persistence.DiscriminatorValue;
 import jakarta.persistence.Entity;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Entity
@@ -24,10 +25,14 @@ public class Employee extends User {
     }
 
     public void confirmCashPayment(Payment payment) {
+        confirmCashPayment(payment, LocalDateTime.now());
+    }
+
+    public void confirmCashPayment(Payment payment, LocalDateTime paidAt) {
         if (payment.getMethod() != PaymentMethod.CASH) {
             throw new InvalidPaymentException("Only CASH payments can be confirmed at the counter");
         }
-        payment.confirm();
+        payment.confirm(paidAt);
     }
 
     public void releaseTable(Table table, List<TableOrder> orders) {
