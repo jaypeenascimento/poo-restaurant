@@ -4,12 +4,12 @@ Projeto da disciplina **Linguagem de Programação II (POO)** — API Java 21 + 
 
 ## Equipe e repositório
 
-| Integrante | Nome | Matrícula |
-| :--- | :--- | :--- |
-| 1 | Douglas Gomes de Sousa | _preencher_ |
-| 2 | Pedro Nascimento | _preencher_ |
-| 3 | Victor Souza | _preencher_ |
-| 4 | _preencher_ | _preencher_ |
+| Nome | Matrícula |
+| :--- | :--- |
+| Douglas Gomes de Sousa | 20250028750 |
+| João Pedro Soares do Nascimento | 20230043285 |
+| Victor Hugo Pereira de Souza | 20250035870 |
+| Yuri Dimitri Ribeiro Lima | 20250037131 |
 
 * **Repositório:** <https://github.com/jaypeenascimento/poo-restaurant>
 * **Documentos de referência:** [`AGENTS.md`](AGENTS.md), [`API_CONTRACT.md`](API_CONTRACT.md), [`test_spec.md`](test_spec.md), [`TASKS.md`](TASKS.md)
